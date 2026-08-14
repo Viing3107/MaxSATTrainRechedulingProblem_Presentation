@@ -1,0 +1,548 @@
+\documentclass[aspectratio=169, 10pt]{beamer}
+\usetheme{Madrid}
+\setbeamertemplate{caption}[numbered]
+
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\title[Train Rescheduling Problem]{An Efficient MaxSAT-DDD Approach for Train Rescheduling via Precedence Propagation and Hybrid AMO Encodings}
+\subtitle{Report Presentation}
+\author[Tuyen et al.]{Tuyen Van Kieu\inst{1}, Tan Huu Nguyen\inst{1}, Khanh Van To\inst{1}}
+\institute[UET-FIT]{
+    \inst{1}%
+    Faculty of Information Technology, VNU University of Engineering and Technology, Hanoi, Vietnam
+}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}
+    \titlepage
+\end{frame}
+
+\begin{frame}{Overview}
+    \tableofcontents
+\end{frame}
+
+\section{Introduction}
+\begin{frame}{Introduction}
+    \begin{itemize}
+        \item Railway traffic management must react to delays, disrupted rolling stock, or temporary capacity reductions while keeping the resulting plan safe and close to the published timetable
+        \item The dispatcher decides the entry times of trains into resources (block sections, tracks, stations). The route of each train is fixed; only its entry times are decision variables. This assumption is appropriate for minor delay recovery but does not cover large-scale disruptions that require rerouting or cancellations.
+    \end{itemize}
+\end{frame}
+
+\section{Train Rescheduling Problem Formulation}
+\begin{frame}{Train Rescheduling Problem Formulation}
+    \only<1>{
+        \begin{block}{Mathematical Notation}
+            \begin{itemize}
+                \item $I$: Set of trains.
+                \item $R_i = \langle r_{1}^i, \dots, r_{|R_i|}^{i}\rangle$: Fixed ordered route of train $i \in I$.
+                \item $t^{ir}$: Decision variable - entry time of train $i$ into resource $r \in R_i$.
+                \item $\underline{t}^{ir}$: Earliest local entry time; $l_{i}^{r}$: Minimum traversal/dwell time.
+                \item $l_{ij}^{rq}$: Safety separation between train $i$ (resource $r$) and train $j$ (resource $q$).
+                \item Delay definition: $\delta_i = \max\{0, t^{ir_{i}^{\text{dest}}} - a_i\}$, where $a_i$ is scheduled destination arrival time.
+            \end{itemize}
+        \end{block}
+    }
+
+    \only<2>{
+        \begin{block}{Constraints}
+            \begin{itemize}
+                \item A schedule is feasible when it satisfies the following constraints:
+            \end{itemize}
+
+            \begin{align}
+                t^{ir} &\ge \underline{t}^{ir} & \forall i \in I, r \in R_i \\
+                t^{iq} &\ge t^{ir} + l_{i}^{r} & \forall r \prec_i q \\
+                t^{jq} &\ge t^{ir} + l_{ij}^{rq} \quad \lor \quad t^{ir} \ge t^{jq} + l_{ji}^{qr} & \forall i \ne j, (r, q) \in \mathcal{D}_{ij}
+            \end{align}
+        \end{block}
+
+        \begin{block}{Objective Functions}
+            \begin{itemize}
+                \item The objective is $\min \sum_i c_i(\delta_i)$, with three types of delay-cost functions:
+                \begin{itemize}
+                    \item \textbf{Stepwise}: $c_i(\delta) = \sum_k w_{ik} \mathbf{1}[\delta > \eta_{ik}]$
+                    \item \textbf{Rounded}: $c_i(\delta) = w_i\left\lceil \frac{\delta}{180} \right\rceil$, where the 180-second granularity is inherited from the benchmarks of \cite{CROELLA2024106679} (representing coarse step-like penalties)
+                    \item \textbf{Continuous}: $c_i(\delta) = w_i\delta$
+                \end{itemize}
+            \end{itemize}
+        \end{block}
+    }
+\end{frame}
+
+\section{Related work}
+\begin{frame}{Related work}
+    \begin{itemize}
+        \item Big-M: Big-M formulations keep continuous time variables, but their linear relaxations are often weak
+        \item Time-Indexed: Time-Indexed formulations replace temporal disjunctions by binary choices over a discretized horizon and usually give stronger combinatorial structure, but a full discretization can be too large and coarse discretization can produce modelling errors
+        \item MaxSAT-Based: Croella et al. \cite{CROELLA2024106679} encoded restricted DDD as Weighted Partial MaxSAT instances, however this method has four main limitations:
+        \begin{itemize}
+            \item Aggregated resources create large conflict cliques, and pairwise exclusions then create $\varTheta(n^2)$ clauses
+            \item Repeated DDD refinements increase the number and complexity of generated clauses, making solver efficiency critical
+            \item Soft-clause representations of the objective become computationally expensive when the cost function generates a large number of distinct weight levels
+            \item No preprocessing is applied to propagate path-precedence constraints and thereby tighten the initial lower-bound ladders; consequently early DDD iterations must rediscover constraints already implied by each train's route
+        \end{itemize}
+        \item Dynamic Discretization Discovery (DDD): DDD addresses this tension by solving restricted time-indexed models and refining only time points that violate the continuous-time constraints \cite{doi:10.1287/opre.2017.1624}
+    \end{itemize}
+\end{frame}
+
+\section{The Dynamic Discretization Discovery Method}
+\begin{frame}{The Dynamic Discretization Discovery Method}
+    \only<1>{
+        \begin{block}{The DDD paradigm \cite{boland2019perspectives}}
+            \begin{itemize}
+                \item $D_1, D_2, \dots$ are Time-Indexed formulations, where the discretization intervals have different widths
+                \item The value of an optimal solution $x_{k}^{*}$ to the $k$-th model in the sequence provides a lower bound on the optimal solution value to the original problem
+                \item A function $\varPhi$ which associates with solution $x_k$ a (possibly infeasible) schedule for the original problem. If the schedule $\varPhi(x_{k}^{*})$ is feasible for the original problem, then it is optimal
+                \item A heuristic mechanism which ``repairs'' an infeasible schedule for the original problem and returns a feasible schedule which provides an upper bound on the optimal solution value to the original problem \cite{VU2022831}
+                \item A dynamic discovery mechanism that allows, when the schedule is not feasible, to refine the previous model by further discretizing time intervals
+            \end{itemize}
+        \end{block}
+    }
+
+    \only<2>{
+        \begin{figure}[htbp]
+            \centering
+            \resizebox{!}{0.7\textheight}{%
+                \begin{tikzpicture}[
+                    block/.style={
+                        rectangle, 
+                        draw, 
+                        rounded corners, 
+                        align=center, 
+                        minimum width=5.2cm, 
+                        minimum height=1.0cm,
+                        inner sep=4pt
+                    },
+                    decision/.style={
+                        diamond, 
+                        draw, 
+                        align=center, 
+                        aspect=2.2, 
+                        inner sep=1pt
+                    },
+                    line/.style={
+                        draw, 
+                        -Stealth, 
+                        semithick
+                    }
+                ]
+
+                    \node [block] (step1) {
+                        \textbf{Step 1.}\\
+                        Define initial discretization.\\
+                        Set $k = 1$.
+                    };
+
+                    \node [block, below=0.5cm of step1] (step2) {
+                        \textbf{Step 2.}\\
+                        Solve the current model $D_k$\\
+                        and let $x_k^*$ be its optimal solution
+                    };
+
+                    \node [decision, below=0.5cm of step2] (dec1) {
+                        Is $\varPhi(x_k^*)$ a feasible\\
+                        train schedule?
+                    };
+
+                    \node [block, below=0.5cm of dec1] (step3) {
+                        \textbf{Step 3.}\\
+                        Produce a feasible train schedule $\bar{\tau}_k$\\
+                        by repairing $x_k^*$
+                    };
+
+                    \node [decision, below=0.5cm of step3] (dec2) {
+                        Is $\bar{\tau}_k$ an optimal\\
+                        train schedule?
+                    };
+
+                    \node [block, left=0.8cm of dec2] (step4) {
+                        \textbf{Step 4.}\\
+                        Define $D_{k+1}$ by refining $D_k$\\
+                        and set $k = k + 1$
+                    };
+
+                    \node [font=\bfseries, right=2.0cm of step3] (stop) {Stop.};
+
+                    \draw [line] (step1) -- (step2);
+                    \draw [line] (step2) -- (dec1);
+                    \draw [line] (dec1) -- (step3) node[midway, left] {no};
+                    \draw [line] (step3) -- (dec2);
+                    \draw [line] (dec2) -- (step4) node[midway, above] {no};
+                    \draw [line] (step4.north) |- (step2.west);
+                    \draw [line] (dec1.east) -- node[above] {yes} ++(3cm,0) -| (stop.north);
+                    \draw [line] (dec2.east) -- node[above] {yes} ++(3cm,0) -| (stop.south);
+
+                \end{tikzpicture}%
+            }
+            \caption{Generalized flowchart of the DDD paradigm}
+        \end{figure}
+    }
+\end{frame}
+
+\section{Baseline MaxSAT-DDD Formulation \& Computational Bottlenecks}
+\begin{frame}{Baseline MaxSAT-DDD Formulation \& Computational Bottlenecks}
+    \begin{block}{Original MaxSAT-DDD model}
+        Croella et al. \cite{CROELLA2024106679} encode each restricted DDD subproblem as a \textit{weighted partial MaxSAT} instance:
+        \begin{itemize}
+            \item \textbf{Hard clauses}: Interval assignment, ladder monotonicity $d^{ir}(\tau)$, and pairwise resource exclusions
+            \item \textbf{Soft clauses}: Delay costs via literals $\neg d^{ir_{i}^{dest}}(a_i+\tau)$ carrying marginal weights
+        \end{itemize}
+    \end{block}
+
+    \begin{block}{Four main computational bottlenecks}
+        \begin{enumerate}
+            \item Aggregated resources create large conflict cliques, and pairwise exclusions then create $\varTheta(n^2)$ clauses
+            \item The MaxSAT solver is invoked afresh at every DDD iteration, forfeiting the benefit of conflict-clause reuse across successive refinements.
+            \item Soft-clause representations of the objective become computationally expensive when the cost function generates a large number of distinct weight levels
+            \item No preprocessing is applied to propagate path-precedence constraints and thereby tighten the initial lower-bound ladders; consequently early DDD iterations must rediscover constraints already implied by each train's route
+        \end{enumerate}
+    \end{block}
+\end{frame}
+
+\section{Constraint Encoding Improvements}
+\begin{frame}{Constraint Encoding Improvements: Hybrid AMO with Sequential Counter}
+    \begin{block}{Time-dependent occupation cliques}
+        \begin{itemize}
+            \item For each physical resource $r$ and refined time point $\tau$, let $X_{r,\tau} = \{v_1, \dots, v_n\}$ be the set of operations that may occupy $r$ at $\tau$.
+            \item Safety requires the At-Most-One constraint $\mathrm{AMO}(x_{v_1}, \dots, x_{v_n})$
+        \end{itemize}
+    \end{block}
+
+    \begin{block}{Hybrid AMO policy (threshold $\theta=6$)}
+        \begin{itemize}
+            \item $n < \theta$: Classical pairwise encoding $\neg x_a \lor \neg x_b$
+            \item $n \ge \theta$: Sequential Counter of Sinz \cite{10.1007/11564751_73} with auxiliary prefix variables $s_1, \dots, s_{n - 1}$:
+            \begin{align*}
+                \neg x_{v_1} \lor s_1,\\
+                \neg x_{v_j} \lor s_j, && (1 < j < n),\\
+                \neg s_{j-1} \lor s_j, && (1 < j < n),\\
+                \neg x_{v_j} \lor \neg s_{j - 1}, && (1 < j < n),\\
+                \neg x_{v_n} \lor \neg s_{n - 1}.
+            \end{align*}
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}{Constraint Encoding Improvements: Linking Occupation Indicators to Ladder Literals}
+    \begin{block}{Occupation implication}
+        Each indicator $x_v$ is linked to the ladder literals that define occupation of resource $r_v$ at time $\tau$:
+        $$
+            \mathrm{occ}(v,\tau)\;\rightarrow\;x_v.
+        $$
+        This implication is encoded by the clause
+        $$
+            x_v\lor\neg e_v(\tau)\lor d^{i_v r_v}(\tau+1).
+        $$
+    \end{block}
+
+    \begin{block}{Correctness}
+        \begin{itemize}
+            \item The Sequential Counter is equisatisfiable with the pairwise AMO encoding.
+            \item Precedence propagation only raises lower bounds already implied by the route constraints.
+            \item Consequently, the strengthened encoding preserves the exactness of the DDD optimum.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\section{Objective Encoding Improvements}
+\begin{frame}{Objective Encoding Improvements: Totalizer Encoding \& SCPB}
+    \begin{block}{Limitation of the baseline soft-clause encoding}
+        The original MaxSAT-DDD model encodes delay costs as weighted soft clauses.
+        When the objective contains many distinct weight levels (especially continuous delay), the number of soft clauses grows rapidly and the MaxSAT solver becomes inefficient.
+    \end{block}
+
+    \begin{block}{Proposed reformulation}
+        The delay objective is rewritten as a Pseudo-Boolean (PB) constraint
+        with an upper-bound parameter $B$:
+        $$
+            \sum_{i\in I} c_i(\delta_i)\;\le\;B.
+        $$
+        This PB constraint is then encoded into CNF by one of the following cardinality encodings:
+        \begin{itemize}
+            \item \textbf{Totalizer Encoding}: Builds a binary tree of unary counters to represent partial sums
+            \item \textbf{Sequential Counter for Pseudo-Boolean (SCPB)}: Extends Sinz's sequential counter \cite{10.1007/11564751_73} to handle arbitrary weights, producing $O(n \cdot B)$ clauses and auxiliary variables.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\begin{frame}{Objective Encoding Improvements: Solver Strategies inside the DDD Loop}
+    \begin{block}{Three alternative SAT/MaxSAT strategies}
+        \begin{enumerate}
+            \item \textbf{Non-incremental SAT}: The CNF is rebuilt from scratch at every DDD iteration. No learned clauses are reused.
+            \item \textbf{Incremental SAT with Assumption literals}: The SAT solver is kept alive across iterations. Newly generated path/resource/cost-refinement clauses are added incrementally. Assumption literals temporarily enable or disable constraints for a given solver call while learned clauses can be retained across incremental calls. Conflict clauses learned in previous iterations remain available.
+            \item \textbf{Core-guided MaxSAT}: A core-guided algorithm (e.g., RC2 or a custom implementation) is employed. Unsatisfiable cores extracted from the soft/PB constraints are used to strengthen the lower bound and to guide the next refinement of the discretization.
+        \end{enumerate}
+    \end{block}
+
+    \begin{block}{Integration with DDD}
+        All three strategies operate on the same restricted model produced by the current
+        discretization. After each successful or unsuccessful call, the DDD layer
+        inspects the returned schedule (or the core) and decides which time points
+        must be refined.
+    \end{block}
+\end{frame}
+
+\section{Graph Preprocessing \& Heuristic Initial Solution}
+\begin{frame}{Graph Preprocessing: BFS-based Precedence Bound Propagation}
+    \begin{block}{BFS-based earliest-time propagation}
+        We model the set of all operations as a directed acyclic graph $G = (V, E)$, where each node is an operation $(i, r)$ and each arc represents a precedence constraint $t^{iq} \ge t^{ir} + l_i^r$.
+
+        A multi-source Breadth-First Search (BFS) is performed from all operations
+        that have a finite external release time:
+        \begin{enumerate}
+            \item Initialize $\underline{t}_{\mathrm{eff}}^{ir} = \underline{t}^{ir}$ for every operation.
+            \item Propagate forward along the arcs of \(G\): 
+            $$
+                \underline{t}_{\mathrm{eff}}^{iq} = \max\{\underline{t}_{\mathrm{eff}}^{iq}, \underline{t}_{\mathrm{eff}}^{ir}+l_i^r\}.
+            $$
+            \item The procedure runs in linear time \(O(|V|+|E|)=O(\sum_i|R_i|)\).
+        \end{enumerate}
+    \end{block}
+
+    \begin{block}{Greedy Heuristic}
+        A greedy heuristic constructs an initial feasible schedule, whose objective value provides an initial upper bound for the DDD search
+    \end{block}
+\end{frame}
+
+\section{Overall Algorithm}
+\begin{frame}{Overall Algorithm: Integration of the Proposed Components}
+    \begin{figure}[htbp]
+        \centering
+        \resizebox{0.98\textwidth}{!}{%
+            \begin{tikzpicture}[
+                node distance = 0.55cm and 0.7cm,
+                block/.style={
+                    rectangle, draw, rounded corners, align=center,
+                    minimum width = 3.1cm, minimum height = 1.05cm,
+                    inner sep = 3pt, font = \footnotesize
+                },
+                improve/.style={
+                    rectangle, draw=blue!70!black, fill=blue!6, thick,
+                    rounded corners, align=center,
+                    minimum width=3.1cm, minimum height=1.05cm,
+                    inner sep=3pt, font=\footnotesize
+                },
+                decision/.style={
+                    diamond, draw, align=center, aspect=2.0,
+                    inner sep=1pt, font=\footnotesize
+                },
+                line/.style={draw, -Stealth, semithick}
+            ]
+
+                \node[block] (input) {TRP Instance};
+                
+                \node[improve, right=of input] (bfs) {
+                    \textbf{BFS Precedence}\\
+                    Propagation\\
+                    {\scriptsize (tighten earliest times)}
+                };
+                
+                \node[improve, right=of bfs] (heur) {
+                    \textbf{Strong-Branching}\\
+                    Heuristic\\
+                    {\scriptsize (initial UB)}
+                };
+
+                \node[improve, below=1.1cm of bfs] (encode) {
+                    \textbf{Restricted Encoding}\\
+                    Hybrid AMO (SC)\\
+                    + Totalizer / SCPB
+                };
+                
+                \node[improve, right=of encode] (solve) {
+                    \textbf{Solve}\\
+                    Incremental SAT\\
+                    (Assumptions) / Core-guided
+                };
+                
+                \node[decision, right=of solve] (check) {
+                    Feasible\\
+                    \& Optimal?
+                };
+
+                \node[block, right=1.3cm of check] (output) {
+                    Optimal\\
+                    Schedule
+                };
+
+                \draw[line] (input) -- (bfs);
+                \draw[line] (bfs) -- (heur);
+                \draw[line] (heur) -- ++(0,-0.7) -| (encode);
+                
+                \draw[line] (encode) -- (solve);
+                \draw[line] (solve) -- (check);
+                \draw[line] (check) -- node[above, font=\scriptsize] {Yes} (output);
+                
+                \draw[line] (check) -- ++(0,-1.15) -| node[near start, below, font=\scriptsize] {No (Path / Resource / Cost Refinement)} (encode);
+
+                % === Legend ===
+                \node[improve, minimum width=1.6cm, minimum height=0.55cm,
+                    below = 4cm of input.west, anchor = west] (leg) {};
+                \node[right=0.15cm of leg, font=\scriptsize] {Proposed improvement};
+
+            \end{tikzpicture}%
+        }
+        \caption{Architecture of the strengthened MaxSAT-DDD solver}
+    \end{figure}
+\end{frame}
+
+\section{Experimental Results}
+\begin{frame}{Experimental Results: Aggregate Comparison}
+    \begin{table}[htbp]
+        \centering
+        \caption{Aggregate results on 72 instances per objective. Avg. time is computed over proved-optimal runs.}
+        \resizebox{\textwidth}{!}{%
+            \begin{tabular}{lcccccc}
+                \toprule
+                & \multicolumn{2}{c}{\textbf{Stepwise}} & \multicolumn{2}{c}{\textbf{Rounded}} & \multicolumn{2}{c}{\textbf{Continuous}} \\
+                \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+                \textbf{Method} & \textbf{Opt.} & \textbf{Avg. (ms)} & \textbf{Opt.} & \textbf{Avg. (ms)} & \textbf{Opt.} & \textbf{Avg. (ms)} \\
+                \midrule
+                Big-M (Gurobi) & 72 & 373 & 67 & 1745 & \textbf{67} & \textbf{762} \\
+                TI-MILP (Gurobi) & 72 & 1526 & 66 & 3422 & 66 & 5902 \\
+                MaxSAT-Base \cite{CROELLA2024106679} & 72 & \textbf{23} & 68 & 794 & 59 & 5181 \\
+                \textbf{MaxSAT-Default (Ours)} & \textbf{72} & \textbf{23} & \textbf{68} & \textbf{479} & 60 & 4881 \\
+                IncSAT-Default & 72 & 134 & 68 & 1872 & 51 & 8473 \\
+                \bottomrule
+            \end{tabular}%
+        }
+    \end{table}
+
+    \begin{itemize}
+        \item \textbf{Stepwise Objective}: MaxSAT-Default solves all 72 stepwise instances with an average time of 23 ms (compared with 373 ms for Gurobi Big-M).
+        \item \textbf{Rounded Objective}: MaxSAT-Default reduces average solve time from 794 ms to 479 ms ($\approx 40\%$ runtime reduction over MaxSAT-Base).
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Performance Analysis: Hard Instances \& Ablation Study}
+    \begin{columns}[c]
+        \begin{column}{0.35\textwidth}
+            \begin{figure}
+                \centering
+                \resizebox{\textwidth}{!}{%
+                    \begin{tikzpicture}
+                        \begin{axis}[
+                            ybar,
+                            xtick={1,2,3},
+                            xticklabels={Stepwise, Rounded, Continuous},
+                            ylabel={Avg. Solve Time (ms, log scale)},
+                            ymode=log,
+                            ymin=10, ymax=30000,
+                            bar width=8pt,
+                            height=6.5cm, width=7.5cm,
+                            legend style={at={(0.5,1.15)}, anchor=south, legend columns=2, font=\tiny},
+                            grid=major,
+                            ylabel style={font=\small},
+                            tick label style={font=\small}
+                        ]
+                            % MaxSAT-Base
+                            \addplot coordinates {(1, 29) (2, 1218) (3, 7945)};
+                            % MaxSAT-Default (Ours)
+                            \addplot coordinates {(1, 30) (2, 730) (3, 4632)};
+
+                            \legend{MaxSAT-Base, \textbf{MaxSAT-Default (Ours)}}
+                        \end{axis}
+                    \end{tikzpicture}%
+                }
+                \caption{Arithmetic mean of Track and Station results from the hard-instance ablation study}
+            \end{figure}
+        \end{column}
+
+        \begin{column}{0.55\textwidth}
+            \begin{block}{Key Performance Insights}
+                \begin{itemize}
+                    \item \textbf{Sequential Counter AMO}: Mitigates the $\varTheta(n^2)$ clause explosion on dense resource cliques created by station and track aggregation
+                    \item \textbf{Precedence Propagation}: Prunes initial time ladders early, delivering up to \textbf{79.6\%} runtime reduction on the common-solved subset of hard continuous-track instances
+                    \item \textbf{Trade-off Analysis}:
+                    \begin{itemize}
+                        \item MaxSAT-Default is substantially faster than Big-M on the tested stepwise and rounded objectives
+                        \item Gurobi Big-M remains superior for continuous delay objectives due to dense cost level structures
+                    \end{itemize}
+                \end{itemize}
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{Ablation Study: Individual Component Contributions}
+    \begin{columns}[c]
+        \begin{column}{0.55\textwidth}
+            \begin{table}[htbp]
+                \centering
+                \caption{\small Avg. solve time (ms) on ablation variants}
+                \resizebox{\textwidth}{!}{%
+                    \begin{tabular}{lcccccc}
+                        \toprule
+                        & \multicolumn{2}{c}{\textbf{Stepwise}} & \multicolumn{2}{c}{\textbf{Rounded}} & \multicolumn{2}{c}{\textbf{Continuous}} \\
+                        \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+                        \textbf{Variant} & \textbf{Trk} & \textbf{Stn} & \textbf{Trk} & \textbf{Stn} & \textbf{Trk} & \textbf{Stn} \\
+                        \midrule
+                        MaxSAT-Base & 27 & 31 & 659 & 1776 & 4386 & 11503 \\
+                        MaxSAT-SC & 28 & 29 & 419 & 1669 & 2027 & 11827 \\
+                        MaxSAT-Prec & 30 & 34 & 748 & 1517 & 1957 & 9344 \\
+                        \textbf{MaxSAT-Default} & \textbf{28} & \textbf{32} & \textbf{395} & \textbf{1065} & \textbf{896} & \textbf{8368} \\
+                        \bottomrule
+                    \end{tabular}%
+                }
+            \end{table}
+        \end{column}
+
+        \begin{column}{0.42\textwidth}
+            \begin{block}{\small 1. Sequential Counter AMO}
+                \begin{itemize}\footnotesize
+                    \item Prevents $\varTheta(n^2)$ clause explosion.
+                    \item Cuts solve time by \textbf{36.4\%} on Rounded Track ($659 \rightarrow 419$ ms).
+                \end{itemize}
+            \end{block}
+
+            \begin{block}{\small 2. Precedence Propagation}
+                \begin{itemize}\footnotesize
+                    \item Tightens initial time ladders in $O(\sum |R_i|)$.
+                    \item Up to \textbf{55.4\%} reduction on Continuous Track ($4,386 \rightarrow 1,957$ ms).
+                \end{itemize}
+            \end{block}
+
+            \begin{exampleblock}{\small 3. Both Improvements}
+                \begin{itemize}\footnotesize
+                    \item Runtime reduction: up to \textbf{40\%} on Rounded and \textbf{79.6\%} on Continuous Track!
+                \end{itemize}
+            \end{exampleblock}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\section{Conclusions}
+
+\begin{frame}{Conclusions \& Future Work}
+    \begin{block}{Key Contributions}
+        \begin{itemize}
+            \item Proposed a strengthened MaxSAT-DDD model combining Sequential Counter AMO with forward route precedence propagation.
+            \item Achieved up to 79.6\% runtime reduction on hard continuous track instances and solved all stepwise instances in 23 ms average.
+            \item MaxSAT-DDD is particularly effective for discrete delay objectives, while Big-M remains stronger for continuous delay
+        \end{itemize}
+    \end{block}
+
+    \begin{block}{Future Research Directions}
+        \begin{itemize}
+            \item Extend to large disruptions with rerouting and cancellations.
+            \item Incorporate passenger connections and operational uncertainty.
+            \item Strengthen lower bounds for continuous delay objectives.
+        \end{itemize}
+    \end{block}
+\end{frame}
+
+\section{References}
+\begin{frame}{References}
+    \bibliographystyle{ieeetr}
+    \bibliography{references}
+\end{frame}
+
+\end{document}
