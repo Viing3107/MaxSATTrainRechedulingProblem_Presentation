@@ -1,4 +1,4 @@
-# MaxSAT-DDD Train Rescheduling — Report Presentation
+# MaxSAT-DDD Train Rescheduling - Report Presentation
 
 Bộ thuyết trình (Beamer slide) cho bài báo cáo nghiên cứu:
 
